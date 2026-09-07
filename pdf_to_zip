@@ -1,0 +1,22 @@
+#!/usr/bin/env python
+
+import pymupdf, zipfile
+import argparse
+from pathlib import Path
+
+if __name__ == '__main__':
+    ap = argparse.ArgumentParser()
+    ap.add_argument('path')
+    args = ap.parse_args()
+
+    path = Path(args.path)
+
+    if not path.exists():
+        raise FileNotFoundError(f"target `{str(path)}` is not a valid file")
+
+    with pymupdf.open(path) as doc, zipfile.ZipFile(f"{path.stem}.zip", "w") as zf:
+        for page in doc:
+            for i, img in enumerate(page.get_images(full=True)):
+                xref = img[0]
+                info = doc.extract_image(xref)
+                zf.writestr(f"p{page.number+1}_{i}.{info['ext']}", info["image"])

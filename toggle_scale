@@ -1,0 +1,8 @@
+#!/bin/bash
+cur=$(gsettings get org.cinnamon.desktop.interface scaling-factor | awk '{print $2}')
+echo $cur
+if [ "$cur" = "2" ]; then
+  gsettings set org.cinnamon.desktop.interface scaling-factor 1
+else
+  gsettings set org.cinnamon.desktop.interface scaling-factor 2
+fi

@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# Extract the icon from an AppImage.
+# Usage: extract-appimage-icon.sh <file.AppImage> [output-dir]
+
+set -euo pipefail
+
+if [[ $# -lt 1 || ! -f "$1" ]]; then
+    echo "Usage: $(basename "$0") <file.AppImage> [output-dir]" >&2
+    exit 1
+fi
+
+appimage="$(realpath "$1")"
+out_dir="$(realpath "${2:-.}")"
+name="$(basename "$appimage")"
+name="${name%.[Aa]pp[Ii]mage}"
+
+mkdir -p "$out_dir"
+
+# The AppImage must be executable to extract itself
+[[ -x "$appimage" ]] || chmod +x "$appimage"
+
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+
+echo "Extracting $name..."
+(cd "$tmp" && "$appimage" --appimage-extract >/dev/null)
+root="$tmp/squashfs-root"
+
+if [[ ! -d "$root" ]]; then
+    echo "Error: extraction failed (is this a type 2 AppImage?)" >&2
+    exit 1
+fi
+
+icon=""
+
+# 1. Try .DirIcon (resolving symlinks, staying inside the extracted tree)
+if [[ -e "$root/.DirIcon" ]]; then
+    icon="$(cd "$root" && readlink -f .DirIcon)"
+    [[ -f "$icon" ]] || icon=""
+fi
+
+# 2. Fall back to the Icon= entry in the .desktop file
+if [[ -z "$icon" ]]; then
+    desktop="$(find "$root" -maxdepth 1 -name '*.desktop' | head -n1)"
+    if [[ -n "$desktop" ]]; then
+        icon_name="$(grep -m1 '^Icon=' "$desktop" | cut -d= -f2-)"
+        if [[ -n "$icon_name" ]]; then
+            # Look in the root first, then pick the largest/scalable themed icon
+            icon="$(find "$root" -maxdepth 1 -type f \
+                        \( -name "$icon_name.png" -o -name "$icon_name.svg" -o -name "$icon_name.xpm" \) \
+                        | head -n1)"
+            if [[ -z "$icon" && -d "$root/usr/share/icons" ]]; then
+                icon="$(find -L "$root/usr/share/icons" -type f -name "$icon_name.*" \
+                            | sort -V | tail -n1)"
+            fi
+        fi
+    fi
+fi
+
+if [[ -z "$icon" ]]; then
+    echo "Error: no icon found in $name" >&2
+    exit 1
+fi
+
+# Pick the right extension based on the actual file type
+case "$(file -b --mime-type "$icon")" in
+    image/png)          ext=png ;;
+    image/svg+xml)      ext=svg ;;
+    image/x-xpixmap)    ext=xpm ;;
+    image/*)            ext="${icon##*.}" ;;
+    *)                  ext="${icon##*.}" ;;
+esac
+
+dest="$out_dir/$name.$ext"
+cp -L "$icon" "$dest"
+echo "Saved icon to $dest"

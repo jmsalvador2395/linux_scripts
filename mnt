@@ -2,49 +2,26 @@
 
 # use the following if you get a mounting error
 # fusermount -u $mountpoint
-function main(){
 
-    base_dir=${HOME}/mnt
+base_dir="${HOME}/mnt"
+sshfs_opts="default_permissions,reconnect,uid=$(id -u),gid=$(id -g),ServerAliveInterval=15,ServerAliveCountMax=3"
 
-	# mount nas drives
-	if [ "$1" == "" ]; then
-        # create directories if they don't exist
-        mkdir -p ${base_dir}/.h
-        mkdir -p ${base_dir}/media
+if [[ -z "$1" ]]; then
+    # create directories if they don't exist
+    mkdir -p "${base_dir}/.h" "${base_dir}/media"
 
-        # mount
-		sshfs nas01.jblock.lan:/mnt/pool2/h/ ${base_dir}/.h \
-            -o default_permissions,reconnect \
-            -o reconnect \
-            -o uid=$(id -u),gid=$(id -g) \
-            -o ServerAliveInterval=15 \
-            -o ServerAliveCountMax=3
-		sshfs nas02.jblock.lan:media ${base_dir}/media \
-            -o default_permissions,reconnect \
-            -o reconnect \
-            -o uid=$(id -u),gid=$(id -g) \
-            -o ServerAliveInterval=15 \
-            -o ServerAliveCountMax=3
-	# mount external servers
-    elif [ "$1" == "bdi_shared" ] || [ "$1" == "nlp_shared" ]; then
-        srvr=$(cut -c 1-3 <<< $1)
-        trgt=${base_dir}/${1}
-        mkdir -p ${trgt}
+    # mount
+    if [[ "$(hostname -s)" == "srv01" ]]; then
+        sudo mount --bind /mnt/pool2/h "${base_dir}/.h"
+    else
+        sshfs srv01.jblock.lan:/mnt/pool2/h/ "${base_dir}/.h" -o "$sshfs_opts"
+    fi
+    sshfs nas02.jblock.lan:media "${base_dir}/media" -o "$sshfs_opts"
 
-        sshfs ${srvr}:/data/shared ${trgt}
-	elif [ "$1" == "bdi" ] || [ "$1" == "nlp" ]; then
-        trgt=${base_dir}/${1}
-        mkdir -p ${trgt}
-		sshfs ${1}:/data/john ${trgt}
-    elif [ "$1" == "gpu1" ] || [ "$1" == "gpu2" ]; then
-        trgt=${base_dir}/${1}
-        mkdir -p ${trgt}
-		sshfs ${1}: ${trgt}
-    elif [ "$1" == "pool1" ]; then
-        sudo zfs load-key pool1 && sudo zfs mount pool1
-	else
-		echo "invalid host"
-	fi
-}
+elif [[ "$1" == "pool1" ]]; then
+    sudo zfs load-key pool1 && sudo zfs mount pool1
 
-main $@
+else
+    echo "unknown option: $1" >&2
+    exit 1
+fi
